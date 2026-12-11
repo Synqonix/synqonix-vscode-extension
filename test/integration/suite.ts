@@ -7,5 +7,5 @@ export async function run(): Promise<void> {
   assert.ok(ext, "extension is installed in the test host");
   await ext.activate();
   const commands = await vscode.commands.getCommands(true);
-  for (const id of ["synqonix.signIn", "synqonix.startTask", "synqonix.refresh", "synqonix.toggleTimer"]) assert.ok(commands.includes(id), `${id} is registered`);
+  for (const id of ["synqonix.signIn", "synqonix.startTask", "synqonix.createBranch", "synqonix.selectProjects", "synqonix.refresh", "synqonix.toggleTimer", "synqonix.logTime"]) assert.ok(commands.includes(id), `${id} is registered`);
 }

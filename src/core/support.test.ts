@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { SynqonixError } from "./api";
-import { connectUrl, isApiToken, newState, parseAuthCallback } from "./auth";
+import { challengeFor, connectUrl, isApiToken, newState, newVerifier, parseAuthCallback, schemeOf } from "./auth";
 import { cachedLoad, OfflineCache, type KeyValueStore } from "./cache";
-import { NotificationPoller, pickNew, type Notification } from "./notifications";
+import { ageLabel, NotificationPoller, notificationIcon, pickNew, shouldToast, type Notification } from "./notifications";
 
 class Mem implements KeyValueStore {
   data = new Map<string, unknown>();
@@ -41,17 +41,29 @@ describe("browser sign-in", () => {
     expect(isApiToken(` ${token} `)).toBe(true);
     for (const bad of ["", "sqx_short", "abc", "Bearer " + token, "sqx_" + "a".repeat(20) + " x"]) expect(isApiToken(bad)).toBe(false);
   });
-  it("builds the start URL and creates unguessable state", () => {
-    expect(connectUrl("http://localhost:3000/", "abc")).toBe("http://localhost:3000/connect/vscode?state=abc");
+  it("builds the start URL with the editor's scheme and a challenge, and creates unguessable state", () => {
+    const url = new URL(connectUrl("http://localhost:3000/", "abc", "d".repeat(64), "cursor"));
+    expect(url.origin + url.pathname).toBe("http://localhost:3000/connect/vscode");
+    expect(Object.fromEntries(url.searchParams)).toEqual({ state: "abc", challenge: "d".repeat(64), scheme: "cursor" });
     expect(newState()).toMatch(/^[a-f0-9]{32}$/);
     expect(newState()).not.toBe(newState());
   });
-  it("accepts only a well-formed callback", () => {
+  it("sends only the hash of its secret, and knows the editor family", () => {
+    const v = newVerifier();
+    expect(v.length).toBeGreaterThanOrEqual(43);
+    expect(challengeFor(v)).toMatch(/^[a-f0-9]{64}$/);
+    expect(challengeFor(v)).not.toContain(v);
+    expect(challengeFor("abc")).toBe("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    for (const ok of ["vscode", "vscode-insiders", "cursor", "windsurf", "vscodium"]) expect(schemeOf(ok)).toBe(ok);
+    for (const odd of ["file", "", undefined, "vscode://x"]) expect(schemeOf(odd)).toBe("vscode");
+  });
+  it("accepts only a well-formed callback with a code, never a token", () => {
     const state = "a".repeat(32);
-    expect(parseAuthCallback({ path: "/auth", query: `token=${token}&state=${state}` })).toEqual({ token, state });
+    const code = "Zm9vYmFyYmF6cXV4MTIzNDU2";
+    expect(parseAuthCallback({ path: "/auth", query: `code=${code}&state=${state}` })).toEqual({ code, state });
     for (const bad of [
-      { path: "/other", query: `token=${token}&state=${state}` }, { path: "/auth", query: `state=${state}` }, { path: "/auth", query: `token=${token}` },
-      { path: "/auth", query: `token=nope&state=${state}` }, { path: "/auth", query: `token=${token}&state=xyz` },
+      { path: "/other", query: `code=${code}&state=${state}` }, { path: "/auth", query: `state=${state}` }, { path: "/auth", query: `code=${code}` },
+      { path: "/auth", query: `code=short&state=${state}` }, { path: "/auth", query: `code=${code}&state=xyz` }, { path: "/auth", query: `token=${token}&state=${state}` },
     ]) expect(parseAuthCallback(bad)).toBeNull();
   });
 });
@@ -80,6 +92,22 @@ describe("notification polling", () => {
     expect(got).toEqual([["b"]]);
   });
 
+  it("keeps a marker per VS Code workspace, so one folder cannot hide notifications from another", async () => {
+    const inbox = [note("a", "2026-03-01")];
+    const mk = (marker: { seen?: string }, got: string[]) =>
+      new NotificationPoller({ fetch: async () => inbox, getLastSeen: () => marker.seen, setLastSeen: (v) => { marker.seen = v; }, onNew: (f) => got.push(...f.map((n) => n.id)), intervalMs: 1000 });
+    const one = { seen: undefined as string | undefined }, two = { seen: undefined as string | undefined };
+    const gotOne: string[] = [], gotTwo: string[] = [];
+    const a = mk(one, gotOne), b = mk(two, gotTwo);
+    await a.pollOnce(); await b.pollOnce(); // first look only sets each marker
+    inbox.unshift(note("b", "2026-03-02"));
+    await a.pollOnce(); // folder one sees it and moves its marker
+    expect(gotOne).toEqual(["b"]);
+    expect(two.seen).toBe("2026-03-01"); // folder two is untouched
+    await b.pollOnce();
+    expect(gotTwo).toEqual(["b"]);
+  });
+
   it("survives errors and schedules the next poll until stopped", async () => {
     const timers: (() => void)[] = [];
     const errors: unknown[] = [];
@@ -99,5 +127,36 @@ describe("notification polling", () => {
     timers[1]?.();
     await new Promise((r) => setTimeout(r, 10));
     expect(calls).toBe(2);
+  });
+});
+
+describe("which notifications interrupt", () => {
+  const sel = { mode: "some" as const, projects: [{ id: "p1", key: "SYN", name: "S" }] };
+  const n = (type: Notification["type"], projectId: string | null) => note("x", "2026-03-01", { type, projectId });
+  it("only chosen projects, except project-less ones and chat mentions", () => {
+    expect(shouldToast(n("ASSIGNED", "p1"), sel)).toBe(true);
+    expect(shouldToast(n("ASSIGNED", "p2"), sel)).toBe(false);
+    expect(shouldToast(n("MENTIONED", null), sel)).toBe(true); // no project (for example a direct message)
+    expect(shouldToast(n("CHAT_MENTION", "p2"), sel)).toBe(true); // from a project that is not chosen
+    expect(shouldToast(n("ASSIGNED", "p2"), { mode: "all" })).toBe(true);
+  });
+  it("with no project chosen only project-less notifications and chat mentions get through", () => {
+    expect(shouldToast(n("ASSIGNED", "p1"), undefined)).toBe(false);
+    expect(shouldToast(n("MENTIONED", null), undefined)).toBe(true);
+    expect(shouldToast(n("CHAT_MENTION", "p1"), undefined)).toBe(true);
+  });
+  it("leaves quiet kinds in the inbox, and includes failing checks", () => {
+    expect(shouldToast(n("STATUS_CHANGED", "p1"), sel)).toBe(false);
+    expect(shouldToast(n("CI_FAILED", "p1"), sel)).toBe(true);
+  });
+  it("labels age and picks icons", () => {
+    const now = Date.parse("2026-03-10T12:00:00Z");
+    expect(ageLabel("2026-03-10T11:59:40Z", now)).toBe("just now");
+    expect(ageLabel("2026-03-10T11:55:00Z", now)).toBe("5m");
+    expect(ageLabel("2026-03-10T09:00:00Z", now)).toBe("3h");
+    expect(ageLabel("2026-03-08T12:00:00Z", now)).toBe("2d");
+    expect(ageLabel("2026-01-02T12:00:00Z", now)).toMatch(/Jan/);
+    expect(notificationIcon("OVERDUE")).toBe("warning");
+    expect(notificationIcon("NOPE" as never)).toBe("bell");
   });
 });

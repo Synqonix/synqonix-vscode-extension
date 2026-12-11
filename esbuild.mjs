@@ -6,7 +6,7 @@ const options = {
   outfile: "dist/extension.js",
   platform: "node",
   format: "cjs",
-  target: "node20",
+  target: "node18",
   external: ["vscode"],
   sourcemap: true,
 };

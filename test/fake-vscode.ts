@@ -21,6 +21,7 @@ export class TreeItem {
   constructor(public label: string, public collapsibleState = TreeItemCollapsibleState.None) {}
 }
 export class ThemeIcon { constructor(public id: string) {} }
+export enum QuickPickItemKind { Separator = -1, Default = 0 }
 export enum StatusBarAlignment { Left = 1, Right = 2 }
 export enum ViewColumn { Active = -1, Beside = -2, One = 1 }
 export class RelativePattern { constructor(public base: string, public pattern: string) {} }
@@ -40,6 +41,8 @@ export const host = {
   config: {} as Record<string, unknown>,
   /** Answers consumed by quick picks / input boxes, in order. A function receives the items. */
   answers: [] as unknown[],
+  /** Files the next "open file" dialog returns. */
+  openFiles: [] as string[],
   /** Button chosen for information/warning messages, by message text prefix. */
   buttons: [] as string[],
   commands: new Map<string, Fn>(),
@@ -48,7 +51,7 @@ export const host = {
   panels: [] as { viewType: string; title: string; webview: { html: string; posted: unknown[]; handler?: (m: unknown) => unknown; cspSource: string; onDidReceiveMessage(fn: (m: unknown) => unknown): void }; disposed: boolean }[],
   uriHandler: undefined as undefined | { handleUri(u: Uri): unknown },
   reset() {
-    this.opened = []; this.messages = []; this.clipboard = ""; this.folders = []; this.config = {}; this.answers = []; this.buttons = [];
+    this.opened = []; this.openFiles = []; this.messages = []; this.clipboard = ""; this.folders = []; this.config = {}; this.answers = []; this.buttons = [];
     this.commands.clear(); this.secrets.clear(); this.statusBars = []; this.panels = []; this.uriHandler = undefined;
   },
 };
@@ -85,6 +88,12 @@ export const window = {
     // A scripted string picks the item whose label starts with it.
     return typeof r === "string" ? items.find((i) => (typeof i === "string" ? i : (i as { label: string }).label).startsWith(r)) : r;
   },
+  async showOpenDialog() { return host.openFiles.splice(0).map((f) => Uri.file(f)); },
+  onDidChangeTextEditorSelection: () => new Disposable(),
+  onDidChangeTextEditorVisibleRanges: () => new Disposable(),
+  onDidChangeActiveTextEditor: () => new Disposable(),
+  onDidChangeWindowState: () => new Disposable(),
+  activeTextEditor: undefined as undefined | { document: { uri: Uri } },
   async showInputBox() { return nextAnswer() as string | undefined; },
   createOutputChannel() { return { appendLine() {}, show() {}, dispose() {} }; },
   createStatusBarItem() {
@@ -92,10 +101,11 @@ export const window = {
     host.statusBars.push(item);
     return item;
   },
-  createTreeView() { return new Disposable(); },
+  createTreeView() { return Object.assign(new Disposable(), { description: undefined as string | undefined }); },
   createWebviewPanel(viewType: string, title: string) {
-    const webview = { html: "", posted: [] as unknown[], handler: undefined as undefined | ((m: unknown) => unknown), cspSource: "vscode-resource:", onDidReceiveMessage(fn: (m: unknown) => unknown) { webview.handler = fn; } };
-    const panel = { viewType, title, webview, disposed: false, reveal() {}, onDidDispose() { return new Disposable(); }, dispose() { panel.disposed = true; } };
+    const webview = { html: "", posted: [] as unknown[], async postMessage(m: unknown) { webview.posted.push(m); return true; }, handler: undefined as undefined | ((m: unknown) => unknown), cspSource: "vscode-resource:", onDidReceiveMessage(fn: (m: unknown) => unknown) { webview.handler = fn; } };
+    const onDispose: (() => void)[] = [];
+    const panel = { viewType, title, webview, disposed: false, visible: true, active: true, reveal() {}, onDidDispose(fn: () => void) { onDispose.push(fn); return new Disposable(); }, onDidChangeViewState() { return new Disposable(); }, dispose() { if (panel.disposed) return; panel.disposed = true; onDispose.forEach((f) => f()); } };
     host.panels.push(panel);
     return panel;
   },
@@ -105,11 +115,15 @@ export const window = {
 export const workspace = {
   getConfiguration() { return { get: <T>(k: string) => host.config[k] as T | undefined }; },
   onDidChangeConfiguration() { return { dispose() {} }; },
+  onDidChangeTextDocument: () => new Disposable(),
+  getWorkspaceFolder: () => undefined,
+  asRelativePath: (u: { fsPath?: string } | string) => (typeof u === "string" ? u : u.fsPath ?? ""),
   get workspaceFolders() { return host.folders.map((f) => ({ uri: Uri.file(f) })); },
   createFileSystemWatcher() { return { onDidChange: () => new Disposable(), onDidCreate: () => new Disposable(), dispose() {} }; },
 };
 
 export const env = {
+  uriScheme: "vscode",
   async openExternal(u: Uri) { host.opened.push(u.toString()); return true; },
   clipboard: { writeText: async (t: string) => { host.clipboard = t; } },
 };

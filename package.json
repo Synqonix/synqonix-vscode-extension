@@ -1,13 +1,13 @@
 {
   "name": "synqonix",
   "displayName": "Synqonix",
-  "description": "Manage Synqonix projects and tasks without leaving VS Code",
-  "version": "0.1.0",
+  "description": "Tasks, time tracking and branches from Synqonix, without leaving your editor",
+  "version": "0.9.0",
   "private": true,
   "publisher": "synqonix",
   "license": "FSL-1.1-ALv2",
   "engines": {
-    "vscode": "^1.90.0"
+    "vscode": "^1.82.0"
   },
   "categories": [
     "Other"
@@ -23,6 +23,11 @@
           "id": "synqonix",
           "title": "Synqonix",
           "icon": "media/synqonix.svg"
+        },
+        {
+          "id": "synqonix-chat",
+          "title": "Synqonix Chat",
+          "icon": "media/chat.svg"
         }
       ]
     },
@@ -49,8 +54,30 @@
           "when": "synqonix.signedIn"
         },
         {
+          "id": "synqonix.myTime",
+          "name": "My time",
+          "when": "synqonix.signedIn"
+        },
+        {
+          "id": "synqonix.inbox",
+          "name": "Notifications",
+          "when": "synqonix.signedIn"
+        },
+        {
           "id": "synqonix.welcome",
           "name": "Synqonix",
+          "when": "!synqonix.signedIn"
+        }
+      ],
+      "synqonix-chat": [
+        {
+          "id": "synqonix.chats",
+          "name": "Chats",
+          "when": "synqonix.signedIn"
+        },
+        {
+          "id": "synqonix.chatWelcome",
+          "name": "Chats",
           "when": "!synqonix.signedIn"
         }
       ]
@@ -58,7 +85,11 @@
     "viewsWelcome": [
       {
         "view": "synqonix.welcome",
-        "contents": "Sign in to see your tasks, start work on a branch and track time without leaving the editor.\n[Sign in with browser](command:synqonix.signIn)\n[Use an API token](command:synqonix.signInWithToken)"
+        "contents": "Sign in to see your tasks, track time and open branches and pull requests without leaving the editor.\n[Sign in with browser](command:synqonix.signIn)\n[Use an API token](command:synqonix.signInWithToken)"
+      },
+      {
+        "view": "synqonix.chatWelcome",
+        "contents": "Sign in to chat with your team from the editor.\n[Sign in with browser](command:synqonix.signIn)"
       }
     ],
     "commands": [
@@ -84,8 +115,8 @@
         "icon": "$(organization)"
       },
       {
-        "command": "synqonix.selectProject",
-        "title": "Choose project",
+        "command": "synqonix.selectProjects",
+        "title": "Choose projects",
         "category": "Synqonix",
         "icon": "$(project)"
       },
@@ -102,10 +133,27 @@
         "icon": "$(add)"
       },
       {
+        "command": "synqonix.createTaskFromSelection",
+        "title": "Create task from selected code",
+        "category": "Synqonix"
+      },
+      {
         "command": "synqonix.searchTasks",
         "title": "Search tasks",
         "category": "Synqonix",
         "icon": "$(search)"
+      },
+      {
+        "command": "synqonix.filterTasks",
+        "title": "Filter tasks",
+        "category": "Synqonix",
+        "icon": "$(filter)"
+      },
+      {
+        "command": "synqonix.sortTasks",
+        "title": "Sort tasks",
+        "category": "Synqonix",
+        "icon": "$(arrow-swap)"
       },
       {
         "command": "synqonix.openTask",
@@ -119,9 +167,21 @@
       },
       {
         "command": "synqonix.startTask",
-        "title": "Start task (create branch)",
+        "title": "Start task",
         "category": "Synqonix",
         "icon": "$(play)"
+      },
+      {
+        "command": "synqonix.createBranch",
+        "title": "Create or link branch",
+        "category": "Synqonix",
+        "icon": "$(git-branch)"
+      },
+      {
+        "command": "synqonix.openPullRequest",
+        "title": "Open pull request for current task",
+        "category": "Synqonix",
+        "icon": "$(git-pull-request)"
       },
       {
         "command": "synqonix.transitionTask",
@@ -145,13 +205,31 @@
       },
       {
         "command": "synqonix.toggleTimer",
-        "title": "Start or stop timer",
+        "title": "Start, switch or stop timer",
         "category": "Synqonix"
       },
       {
         "command": "synqonix.stopTimer",
         "title": "Stop timer",
         "category": "Synqonix"
+      },
+      {
+        "command": "synqonix.logTime",
+        "title": "Log time",
+        "category": "Synqonix",
+        "icon": "$(add)"
+      },
+      {
+        "command": "synqonix.editTime",
+        "title": "Edit logged time",
+        "category": "Synqonix",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "synqonix.deleteTime",
+        "title": "Delete logged time",
+        "category": "Synqonix",
+        "icon": "$(trash)"
       },
       {
         "command": "synqonix.setCurrentTask",
@@ -177,10 +255,122 @@
         "command": "synqonix.showOutput",
         "title": "Show log",
         "category": "Synqonix"
+      },
+      {
+        "command": "synqonix.loadMore",
+        "title": "Load more tasks",
+        "category": "Synqonix"
+      },
+      {
+        "command": "synqonix.markAllNotificationsRead",
+        "title": "Mark all notifications as read",
+        "category": "Synqonix",
+        "icon": "$(check-all)"
+      },
+      {
+        "command": "synqonix.markNotificationRead",
+        "title": "Mark as read",
+        "category": "Synqonix",
+        "icon": "$(check)"
+      },
+      {
+        "command": "synqonix.openNotification",
+        "title": "Open notification",
+        "category": "Synqonix"
+      },
+      {
+        "command": "synqonix.syncTimer",
+        "title": "Sync timer",
+        "category": "Synqonix"
+      },
+      {
+        "command": "synqonix.openChat",
+        "title": "Open chat",
+        "category": "Synqonix"
+      },
+      {
+        "command": "synqonix.hideChat",
+        "title": "Hide chat",
+        "category": "Synqonix",
+        "icon": "$(eye-closed)"
+      },
+      {
+        "command": "synqonix.markChatRead",
+        "title": "Mark chat as read",
+        "category": "Synqonix",
+        "icon": "$(check)"
+      },
+      {
+        "command": "synqonix.leaveChat",
+        "title": "Leave chat",
+        "category": "Synqonix",
+        "icon": "$(sign-out)"
+      },
+      {
+        "command": "synqonix.browseChannels",
+        "title": "Browse channels",
+        "category": "Synqonix",
+        "icon": "$(search)"
+      },
+      {
+        "command": "synqonix.newDirectMessage",
+        "title": "New direct message",
+        "category": "Synqonix",
+        "icon": "$(comment)"
+      },
+      {
+        "command": "synqonix.newChannel",
+        "title": "New channel",
+        "category": "Synqonix",
+        "icon": "$(add)"
+      },
+      {
+        "command": "synqonix.sendSelectionToChat",
+        "title": "Send selection to chat",
+        "category": "Synqonix",
+        "icon": "$(comment-discussion)"
+      },
+      {
+        "command": "synqonix.chatCreateTask",
+        "title": "Create task from chat message",
+        "category": "Synqonix"
+      },
+      {
+        "command": "synqonix.chatLinkTask",
+        "title": "Link task to chat message",
+        "category": "Synqonix"
+      },
+      {
+        "command": "synqonix.catchUpChats",
+        "title": "Catch up chats",
+        "category": "Synqonix"
+      },
+      {
+        "command": "synqonix.openDashboard",
+        "title": "Open dashboard",
+        "category": "Synqonix",
+        "icon": "$(dashboard)"
+      },
+      {
+        "command": "synqonix.openBoard",
+        "title": "Open board",
+        "category": "Synqonix",
+        "icon": "$(project)"
+      },
+      {
+        "command": "synqonix.openList",
+        "title": "Open task list",
+        "category": "Synqonix",
+        "icon": "$(list-flat)"
       }
     ],
     "menus": {
       "view/title": [
+        {
+          "command": "synqonix.selectProjects",
+          "when": "view =~ /^synqonix\\.(myTasks|sprint|backlog|recent)$/",
+          "group": "navigation@0"
+        },
         {
           "command": "synqonix.createTask",
           "when": "view =~ /^synqonix\\.(myTasks|sprint|backlog)$/",
@@ -192,24 +382,69 @@
           "group": "navigation@2"
         },
         {
-          "command": "synqonix.refresh",
-          "when": "view =~ /^synqonix\\./",
+          "command": "synqonix.filterTasks",
+          "when": "view =~ /^synqonix\\.(myTasks|sprint|backlog|recent)$/",
           "group": "navigation@3"
         },
         {
-          "command": "synqonix.selectProject",
-          "when": "view == synqonix.sprint || view == synqonix.backlog",
-          "group": "navigation@0"
+          "command": "synqonix.sortTasks",
+          "when": "view =~ /^synqonix\\.(myTasks|sprint|backlog|recent)$/",
+          "group": "navigation@4"
+        },
+        {
+          "command": "synqonix.refresh",
+          "when": "view =~ /^synqonix\\./",
+          "group": "navigation@5"
+        },
+        {
+          "command": "synqonix.logTime",
+          "when": "view == synqonix.myTime",
+          "group": "navigation@1"
         },
         {
           "command": "synqonix.selectWorkspace",
           "when": "view == synqonix.myTasks",
           "group": "1_context"
+        },
+        {
+          "command": "synqonix.markAllNotificationsRead",
+          "when": "view == synqonix.inbox",
+          "group": "navigation@1"
+        },
+        {
+          "command": "synqonix.browseChannels",
+          "when": "view == synqonix.chats",
+          "group": "navigation@1"
+        },
+        {
+          "command": "synqonix.newDirectMessage",
+          "when": "view == synqonix.chats",
+          "group": "navigation@2"
+        },
+        {
+          "command": "synqonix.newChannel",
+          "when": "view == synqonix.chats",
+          "group": "navigation@3"
+        },
+        {
+          "command": "synqonix.refresh",
+          "when": "view == synqonix.chats",
+          "group": "navigation@4"
+        },
+        {
+          "command": "synqonix.openDashboard",
+          "when": "view == synqonix.myTasks",
+          "group": "navigation@0"
         }
       ],
       "view/item/context": [
         {
           "command": "synqonix.startTask",
+          "when": "viewItem == task",
+          "group": "1_work"
+        },
+        {
+          "command": "synqonix.createBranch",
           "when": "viewItem == task",
           "group": "1_work"
         },
@@ -239,6 +474,11 @@
           "group": "3_time"
         },
         {
+          "command": "synqonix.logTime",
+          "when": "viewItem == task",
+          "group": "3_time"
+        },
+        {
           "command": "synqonix.openInBrowser",
           "when": "viewItem == task",
           "group": "4_open"
@@ -252,6 +492,41 @@
           "command": "synqonix.startTask",
           "when": "viewItem == task",
           "group": "inline"
+        },
+        {
+          "command": "synqonix.editTime",
+          "when": "viewItem == timeEntry",
+          "group": "inline"
+        },
+        {
+          "command": "synqonix.editTime",
+          "when": "viewItem == timeEntry",
+          "group": "1_edit"
+        },
+        {
+          "command": "synqonix.deleteTime",
+          "when": "viewItem == timeEntry",
+          "group": "1_edit"
+        },
+        {
+          "command": "synqonix.markNotificationRead",
+          "when": "viewItem == notificationUnread",
+          "group": "inline"
+        },
+        {
+          "command": "synqonix.hideChat",
+          "when": "viewItem == chatChannel",
+          "group": "inline@1"
+        },
+        {
+          "command": "synqonix.markChatRead",
+          "when": "viewItem == chatChannel",
+          "group": "inline@2"
+        },
+        {
+          "command": "synqonix.leaveChat",
+          "when": "viewItem == chatChannel",
+          "group": "9_leave"
         }
       ],
       "commandPalette": [
@@ -280,7 +555,7 @@
           "when": "synqonix.signedIn"
         },
         {
-          "command": "synqonix.selectProject",
+          "command": "synqonix.selectProjects",
           "when": "synqonix.signedIn"
         },
         {
@@ -338,6 +613,102 @@
         {
           "command": "synqonix.insertCommitTemplate",
           "when": "synqonix.signedIn"
+        },
+        {
+          "command": "synqonix.createBranch",
+          "when": "synqonix.signedIn"
+        },
+        {
+          "command": "synqonix.openPullRequest",
+          "when": "synqonix.signedIn"
+        },
+        {
+          "command": "synqonix.createTaskFromSelection",
+          "when": "synqonix.signedIn"
+        },
+        {
+          "command": "synqonix.filterTasks",
+          "when": "synqonix.signedIn"
+        },
+        {
+          "command": "synqonix.sortTasks",
+          "when": "synqonix.signedIn"
+        },
+        {
+          "command": "synqonix.logTime",
+          "when": "synqonix.signedIn"
+        },
+        {
+          "command": "synqonix.editTime",
+          "when": "false"
+        },
+        {
+          "command": "synqonix.deleteTime",
+          "when": "false"
+        },
+        {
+          "command": "synqonix.loadMore",
+          "when": "false"
+        },
+        {
+          "command": "synqonix.openNotification",
+          "when": "false"
+        },
+        {
+          "command": "synqonix.markNotificationRead",
+          "when": "false"
+        },
+        {
+          "command": "synqonix.syncTimer",
+          "when": "false"
+        },
+        {
+          "command": "synqonix.chatCreateTask",
+          "when": "false"
+        },
+        {
+          "command": "synqonix.chatLinkTask",
+          "when": "false"
+        },
+        {
+          "command": "synqonix.hideChat",
+          "when": "false"
+        },
+        {
+          "command": "synqonix.markChatRead",
+          "when": "false"
+        },
+        {
+          "command": "synqonix.leaveChat",
+          "when": "false"
+        },
+        {
+          "command": "synqonix.catchUpChats",
+          "when": "false"
+        },
+        {
+          "command": "synqonix.openDashboard",
+          "when": "synqonix.signedIn"
+        },
+        {
+          "command": "synqonix.openBoard",
+          "when": "synqonix.signedIn"
+        },
+        {
+          "command": "synqonix.openList",
+          "when": "synqonix.signedIn"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "synqonix.createTaskFromSelection",
+          "when": "synqonix.signedIn && editorTextFocus",
+          "group": "synqonix@1"
+        },
+        {
+          "command": "synqonix.sendSelectionToChat",
+          "when": "editorHasSelection",
+          "group": "synqonix@2"
         }
       ]
     },
@@ -382,20 +753,37 @@
           "default": false,
           "description": "“Start task” also starts the time tracker"
         },
-        "synqonix.startTask.baseBranch": {
+        "synqonix.git.baseBranch": {
           "type": "string",
           "default": "",
-          "description": "Branch new task branches start from (empty: the current HEAD)"
+          "description": "Branch “Create branch” starts from, and pull requests are opened against (empty: the repository's default branch, else the current one)"
         },
         "synqonix.git.commitTemplate": {
           "type": "boolean",
           "default": true,
-          "description": "Prefill the commit message box with the task key"
+          "description": "Prefill the commit message box with the task key when you start a task"
         },
         "synqonix.telemetry.enabled": {
           "type": "boolean",
           "default": false,
           "description": "Reserved. The extension does not send any usage data."
+        },
+        "synqonix.startTask.baseBranch": {
+          "type": "string",
+          "default": "",
+          "deprecationMessage": "Renamed to synqonix.git.baseBranch. This setting still works for now.",
+          "description": "Deprecated: use synqonix.git.baseBranch"
+        },
+        "synqonix.git.refillCommitMessage": {
+          "type": "boolean",
+          "default": true,
+          "description": "After each commit, fill the commit message box again with the current task's key (never overwrites text you typed)"
+        },
+        "synqonix.timer.idleMinutes": {
+          "type": "number",
+          "default": 10,
+          "minimum": 0,
+          "description": "Ask what to do with the time when the timer ran this many minutes with no activity (0 turns this off)"
         }
       }
     }
@@ -406,21 +794,22 @@
     "lint": "eslint src test",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "package": "vsce package --no-dependencies",
+    "package": "node scripts/package.mjs",
     "vscode:prepublish": "npm run build",
     "test:e2e": "vitest run --config vitest.e2e.config.mts",
     "test:vscode": "tsc -p test/integration/tsconfig.json && node out/test/integration/run.js",
-    "package:pre": "vsce package --no-dependencies --pre-release",
-    "publish:pre": "vsce publish --no-dependencies --pre-release"
+    "package:pre": "node scripts/package.mjs --pre-release"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",
+    "@types/jsdom": "^30.0.0",
     "@types/node": "^22.20.5",
-    "@types/vscode": "1.90.0",
+    "@types/vscode": "1.82.0",
     "@vscode/test-electron": "^3.1.0",
     "@vscode/vsce": "^4.0.0",
     "esbuild": "^0.28.2",
     "eslint": "^9.39.5",
+    "jsdom": "^26.1.0",
     "prettier": "^3.9.9",
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.71.0",
@@ -436,7 +825,8 @@
     "kanban",
     "git",
     "branch",
-    "issue tracker"
+    "issue tracker",
+    "time tracking"
   ],
   "preview": true,
   "icon": "media/icon.png",
@@ -447,5 +837,9 @@
   "repository": {
     "type": "git",
     "url": "https://github.com/Synqonix/synqonix-vscode-extension.git"
+  },
+  "galleryBanner": {
+    "color": "#1e1e2e",
+    "theme": "dark"
   }
 }

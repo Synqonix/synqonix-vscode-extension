@@ -19,6 +19,7 @@ export class StatusBar implements vscode.Disposable {
   setTimer(entry: { taskKey: string; startedAt: string } | null) {
     this.running = entry ? { key: entry.taskKey, startedAt: Date.parse(entry.startedAt) } : null;
     this.state.timerRunning = !!entry;
+    this.state.timerKey = entry?.taskKey;
     if (this.tick) clearInterval(this.tick);
     this.tick = this.running ? setInterval(() => this.render(), 1000) : undefined;
     this.render();

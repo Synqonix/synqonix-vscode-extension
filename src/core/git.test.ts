@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { branchNameFor, commitTemplate, Git, GitError, mentionsKey, taskKeyFromBranch } from "./git";
+import { branchNameFor, commitTemplate, compareUrl, Git, GitError, isValidBranchName, mentionsKey, parseRemote, taskKeyFromBranch } from "./git";
 
 describe("branch names", () => {
   it("builds a readable branch from the key and title", () => {
@@ -25,6 +25,30 @@ describe("branch names", () => {
     expect(mentionsKey("fixes syn-12", "SYN-12")).toBe(true);
     expect(mentionsKey("SYN-123 other", "SYN-12")).toBe(false);
     expect(mentionsKey("ASYN-12", "SYN-12")).toBe(false);
+  });
+});
+
+describe("remotes and pull request links", () => {
+  it("reads owner/repo from the usual remote forms", () => {
+    for (const url of ["git@github.com:acme/app.git", "https://github.com/acme/app.git", "https://github.com/acme/app", "ssh://git@github.com/acme/app.git", "https://user:tok@github.com/acme/app/"])
+      expect(parseRemote(url)).toEqual({ host: "github.com", fullName: "acme/app" });
+    expect(parseRemote("git@gitlab.example.com:team/sub.git")?.host).toBe("gitlab.example.com");
+    for (const bad of ["", null, undefined, "not a url", "/local/path"]) expect(parseRemote(bad)).toBeNull();
+  });
+  it("opens a compare page with the title filled in", () => {
+    expect(compareUrl("acme/app", "main", "feature/syn-1-login", "SYN-1: Fix login & more")).toBe(
+      "https://github.com/acme/app/compare/main...feature/syn-1-login?expand=1&title=SYN-1%3A%20Fix%20login%20%26%20more",
+    );
+  });
+});
+
+describe("branch name rule", () => {
+  it("matches what the API accepts", () => {
+    for (const ok of ["main", "feature/syn-1-login", "fix_1.2", "a"]) expect(isValidBranchName(ok), ok).toBe(true);
+    for (const bad of ["", "bad name", "a..b", "/x", "x/", "x//y", "-x", ".x", "x.", "x.lock", "x;rm", "é"]) expect(isValidBranchName(bad), bad).toBe(false);
+  });
+  it("adds the pull request description to the compare link when given", () => {
+    expect(compareUrl("o/r", "main", "f", "T", "Task: https://x/y")).toBe("https://github.com/o/r/compare/main...f?expand=1&title=T&body=Task%3A%20https%3A%2F%2Fx%2Fy");
   });
 });
 
@@ -76,5 +100,29 @@ describe("git operations on a real repository", () => {
     const missing = new Git(async () => { throw Object.assign(new Error("spawn git ENOENT"), { code: "ENOENT" }); });
     await expect(missing.isDirty(dir)).rejects.toThrow(/not installed/);
     await expect(new Git().checkoutOrCreate(dir, "x")).rejects.toThrow(GitError);
+  });
+
+  it("lists branches with the current one first, and knows the remote and its default branch", async () => {
+    const dir = repo();
+    const git = new Git();
+    sh(dir, "branch", "alpha");
+    sh(dir, "checkout", "-q", "-b", "zeta");
+    expect(await git.branches(dir)).toEqual(["zeta", "alpha", "main"]);
+    expect(await git.remoteUrl(dir)).toBeNull();
+    expect(await git.defaultBranch(dir)).toBeNull();
+    sh(dir, "remote", "add", "origin", "git@github.com:acme/app.git");
+    expect(await git.remoteUrl(dir)).toBe("git@github.com:acme/app.git");
+    sh(dir, "update-ref", "refs/remotes/origin/main", "HEAD");
+    sh(dir, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
+    expect(await git.defaultBranch(dir)).toBe("main");
+  });
+
+  it("creates a branch from a base without clobbering an existing one", async () => {
+    const dir = repo();
+    const git = new Git();
+    await git.createBranch(dir, "feature/x", "main");
+    expect(await git.currentBranch(dir)).toBe("feature/x");
+    await git.checkout(dir, "main");
+    await expect(git.createBranch(dir, "feature/x")).rejects.toThrow(GitError);
   });
 });

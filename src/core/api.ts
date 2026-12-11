@@ -34,6 +34,10 @@ function kindOf(status: number): ErrorKind {
 }
 
 export const INCOMPATIBLE = "Extension mismatch with API, contact your admin";
+export const SERVER_TOO_OLD = "Your Synqonix server is older than this extension needs. Update the server (or install an older extension).";
+
+/** A 400 that rejects a parameter by name means the server does not know something newer than itself. */
+export const isUnknownParameter = (message: string) => /should not exist|unknown (?:property|parameter)/i.test(message);
 
 export interface RequestOptions {
   query?: Record<string, string | number | boolean | undefined>;
@@ -47,7 +51,7 @@ export interface RequestOptions {
  * `SynqonixError("incompatible")`.
  */
 export function createApi(config: () => ApiConfig, fetchImpl: typeof fetch = (...a) => globalThis.fetch(...a)) {
-  async function request<T>(method: "GET" | "POST" | "PATCH", path: string, opts: RequestOptions, check: Check): Promise<T> {
+  async function request<T>(method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE", path: string, opts: RequestOptions, check: Check): Promise<T> {
     const { baseUrl, token } = config();
     const url = new URL(`${baseUrl}${path}`);
     for (const [k, v] of Object.entries(opts.query ?? {})) if (v !== undefined) url.searchParams.set(k, String(v));
@@ -71,7 +75,11 @@ export function createApi(config: () => ApiConfig, fetchImpl: typeof fetch = (..
       if (!res.ok) throw new SynqonixError(kindOf(res.status), `Request failed (${res.status})`, res.status);
       throw new SynqonixError("incompatible", INCOMPATIBLE, res.status);
     }
-    if (!res.ok) throw new SynqonixError(kindOf(res.status), messageOf(data, `Request failed (${res.status})`), res.status);
+    if (!res.ok) {
+      const message = messageOf(data, `Request failed (${res.status})`);
+      if (res.status === 400 && isUnknownParameter(message)) throw new SynqonixError("incompatible", SERVER_TOO_OLD, res.status);
+      throw new SynqonixError(kindOf(res.status), message, res.status);
+    }
     if (!check(data)) throw new SynqonixError("incompatible", INCOMPATIBLE, res.status);
     return data as T;
   }
@@ -79,7 +87,10 @@ export function createApi(config: () => ApiConfig, fetchImpl: typeof fetch = (..
   return {
     get: <T>(path: string, check: Check, opts: RequestOptions = {}) => request<T>("GET", path, opts, check),
     post: <T>(path: string, check: Check, opts: RequestOptions = {}) => request<T>("POST", path, opts, check),
+    put: <T>(path: string, check: Check, opts: RequestOptions = {}) => request<T>("PUT", path, opts, check),
     patch: <T>(path: string, check: Check, opts: RequestOptions = {}) => request<T>("PATCH", path, opts, check),
+    /** For endpoints that answer 204 with no body. */
+    del: (path: string, opts: RequestOptions = {}) => request<undefined>("DELETE", path, opts, () => true),
   };
 }
 

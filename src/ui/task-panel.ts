@@ -1,73 +1,56 @@
 import * as vscode from "vscode";
-import { randomBytes } from "node:crypto";
-import { renderTaskHtml } from "../core/task-view";
+import type { Sink } from "../core/sink";
+import { TaskController, type FromTaskPage } from "./task-controller";
 import type { State } from "./state";
 
-type Message = { type: string; statusId?: string; value?: string; body?: string };
+/** Draws on a VS Code editor tab. */
+function panelSink(panel: vscode.WebviewPanel): Sink {
+  return {
+    cspSource: panel.webview.cspSource,
+    setHtml: (html) => { panel.webview.html = html; },
+    post: async (m) => { await panel.webview.postMessage(m); },
+    setTitle: (t) => { panel.title = t; },
+  };
+}
 
-/** One editor tab per task; messages from the page call back into the commands. */
+/** One editor tab per task; the work is done by a TaskController that draws on the tab. */
 export class TaskPanels {
-  private readonly panels = new Map<string, vscode.WebviewPanel>();
+  private readonly panels = new Map<string, { panel: vscode.WebviewPanel; controller: TaskController }>();
 
   constructor(private readonly state: State, private readonly run: (fn: () => Promise<unknown>) => Promise<void>) {}
 
   async open(key: string) {
     const existing = this.panels.get(key);
     if (existing) {
-      existing.reveal();
-      await this.refresh(key);
+      existing.panel.reveal();
+      await existing.controller.refresh();
       return;
     }
     const panel = vscode.window.createWebviewPanel("synqonix.task", key, vscode.ViewColumn.Beside, { enableScripts: true, retainContextWhenHidden: false });
-    this.panels.set(key, panel);
+    const controller = new TaskController(this.state, panelSink(panel), key);
+    this.panels.set(key, { panel, controller });
     panel.onDidDispose(() => this.panels.delete(key));
-    panel.webview.onDidReceiveMessage((m: Message) => void this.run(() => this.handle(key, m)));
-    await this.refresh(key);
+    // The promise is returned so tests can wait for the action; VS Code ignores it.
+    panel.webview.onDidReceiveMessage((m: FromTaskPage) => this.run(() => controller.handle(m)));
+    await controller.refresh();
+  }
+
+  /** Whether a page for this task is open. */
+  has(key: string) { return this.panels.has(key); }
+
+  /** Refreshes the page for a task only if it is open. */
+  async refreshIfOpen(key: string) {
+    await this.panels.get(key)?.controller.refresh();
+  }
+
+  /** A live event arrived for a task: tell its page who changed what (if the page is open). */
+  noteChange(key: string, actorId: string, fields: string[] | undefined) {
+    this.panels.get(key)?.controller.noteChange(actorId, fields);
   }
 
   async refreshAll() {
-    await Promise.all([...this.panels.keys()].map((k) => this.refresh(k)));
+    await Promise.all([...this.panels.values()].map((p) => p.controller.refresh()));
   }
 
-  async refresh(key: string) {
-    const panel = this.panels.get(key);
-    const ws = this.state.workspace;
-    if (!panel || !ws) return;
-    const s = this.state.service;
-    try {
-      const [task, comments, activity, github, members, timer] = await Promise.all([
-        s.task(ws.id, key), s.comments(ws.id, key), s.activity(ws.id, key), s.github(ws.id, key).catch(() => null), s.members(ws.id).catch(() => []), s.timer(ws.id).catch(() => null),
-      ]);
-      const statuses = await s.statuses(ws.id, task.projectId);
-      panel.title = key;
-      panel.webview.html = renderTaskHtml({
-        task, statuses, comments, activity, github,
-        names: new Map(members.map((m) => [m.userId, m.name])),
-        timerRunning: timer?.taskKey === key,
-        now: Date.now(),
-        webUrl: this.state.webUrl,
-      }, randomBytes(16).toString("hex"), panel.webview.cspSource);
-    } catch (e) {
-      panel.webview.html = `<!doctype html><body style="font-family:sans-serif;padding:20px">Could not load ${key}: ${String((e as Error).message).replace(/[<&]/g, "")}</body>`;
-    }
-  }
-
-  private async handle(key: string, m: Message) {
-    const ws = this.state.workspace;
-    if (!ws) return;
-    const s = this.state.service;
-    switch (m.type) {
-      case "transition": if (m.statusId) await s.transition(ws.id, key, m.statusId); break;
-      case "priority": await s.setPriority(ws.id, key, m.value as never); break;
-      case "comment": if (m.body?.trim()) await s.comment(ws.id, key, m.body); break;
-      case "start": await vscode.commands.executeCommand("synqonix.startTask", key); return;
-      case "assignMe": await vscode.commands.executeCommand("synqonix.assignToMe", key); return;
-      case "timer": await vscode.commands.executeCommand("synqonix.toggleTimer", key); return;
-      case "open": await vscode.commands.executeCommand("synqonix.openInBrowser", key); return;
-      case "refresh": break;
-      default: return;
-    }
-    await this.refresh(key);
-    await vscode.commands.executeCommand("synqonix.refresh");
-  }
+  async refresh(key: string) { await this.refreshIfOpen(key); }
 }

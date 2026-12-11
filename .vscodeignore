@@ -9,3 +9,7 @@ vitest.*
 eslint.config.mjs
 esbuild.mjs
 **/*.map
+.github/**
+scripts/**
+.gitignore
+out-vsix/**

@@ -26,6 +26,22 @@ export const commitTemplate = (key: string, title?: string) => `${key}: ${title 
 /** Whether a commit message already mentions the key (so we do not add it twice). */
 export const mentionsKey = (message: string, key: string) => new RegExp(`(?<![A-Za-z0-9])${key}(?!\\d)`, "i").test(message);
 
+/** `owner/repo` and host from a git remote (`git@github.com:o/r.git`, `https://github.com/o/r`), or null when it is not one we understand. */
+export function parseRemote(url: string | null | undefined): { host: string; fullName: string } | null {
+  const m = /^(?:[a-z+]+:\/\/(?:[^@/]+@)?|[^@\s]+@)([^/:]+)[/:]([^/\s]+\/[^/\s]+?)(?:\.git)?\/?$/i.exec((url ?? "").trim());
+  return m ? { host: m[1].toLowerCase(), fullName: m[2] } : null;
+}
+
+/** The page where GitHub opens a pull request for `head` into `base`, with the title filled in. */
+export function compareUrl(fullName: string, base: string, head: string, title: string, body?: string): string {
+  const enc = (v: string) => v.split("/").map(encodeURIComponent).join("/");
+  return `https://github.com/${fullName}/compare/${enc(base)}...${enc(head)}?expand=1&title=${encodeURIComponent(title)}${body ? `&body=${encodeURIComponent(body)}` : ""}`;
+}
+
+/** Whether `name` is a branch name Synqonix accepts (the same rule as its API). */
+export const isValidBranchName = (name: string) =>
+  /^[A-Za-z0-9._/-]{1,200}$/.test(name) && !name.includes("..") && !/^[-/.]|[/.]$|\/\/|\.lock$/.test(name);
+
 export type Runner = (cwd: string, args: string[]) => Promise<{ stdout: string; stderr: string }>;
 
 export const defaultRunner: Runner = (cwd, args) =>
@@ -90,5 +106,46 @@ export class Git {
     }
     await this.out(cwd, "checkout", "-b", name, ...(base ? [base] : []));
     return true;
+  }
+
+  /** Local branch names, the current one first. */
+  async branches(cwd: string): Promise<string[]> {
+    const out = await this.out(cwd, "for-each-ref", "--format=%(refname:short)", "refs/heads");
+    const all = out.split("\n").map((x) => x.trim()).filter(Boolean);
+    const current = await this.currentBranch(cwd);
+    return current ? [current, ...all.filter((b) => b !== current)] : all;
+  }
+
+  /** The URL of the `origin` remote (or the first remote), if any. */
+  async remoteUrl(cwd: string): Promise<string | null> {
+    try {
+      const origin = await this.out(cwd, "remote", "get-url", "origin");
+      if (origin) return origin;
+    } catch { /* no origin: try the first remote */ }
+    try {
+      const first = (await this.out(cwd, "remote")).split("\n")[0]?.trim();
+      return first ? await this.out(cwd, "remote", "get-url", first) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** The branch the remote calls its default (`main`), or null when it is not known locally. */
+  async defaultBranch(cwd: string): Promise<string | null> {
+    try {
+      const ref = await this.out(cwd, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD");
+      return ref.replace(/^origin\//, "") || null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Creates the branch from `base` (or HEAD) and switches to it. Fails when it already exists. */
+  async createBranch(cwd: string, name: string, base?: string): Promise<void> {
+    await this.out(cwd, "checkout", "-b", name, ...(base ? [base] : []));
+  }
+
+  async checkout(cwd: string, name: string): Promise<void> {
+    await this.out(cwd, "checkout", name);
   }
 }

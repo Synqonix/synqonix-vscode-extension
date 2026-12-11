@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { any, array, object, withArray } from "../api/guards";
-import { createApi, INCOMPATIBLE, SynqonixError } from "./api";
+import { createApi, INCOMPATIBLE, SERVER_TOO_OLD, SynqonixError } from "./api";
 
 type Call = { url: string; init: RequestInit };
 const respond = (status: number, body?: unknown, raw?: string) =>
@@ -49,6 +49,20 @@ describe("api client", () => {
     }
     const { api } = make(respond(400, { message: ["a", "b"] }));
     expect((await fail(api.get("/x", any))).message).toBe("a, b");
+  });
+
+  it("tells the user when the server does not know a parameter the extension sends", async () => {
+    const { api } = make(respond(400, { message: ["property projectIds should not exist"] }));
+    const err = await fail(api.get("/x", any));
+    expect([err.kind, err.message]).toEqual(["incompatible", SERVER_TOO_OLD]);
+    // Ordinary validation errors are untouched.
+    expect((await fail(make(respond(400, { message: ["title must be a string"] })).api.get("/x", any))).kind).toBe("invalid");
+  });
+
+  it("sends DELETE and accepts an empty answer", async () => {
+    const { api, calls } = make(respond(204));
+    await api.del("/y");
+    expect(calls[0].init?.method).toBe("DELETE");
   });
 
   it("reports an unreachable server as offline", async () => {

@@ -35,19 +35,47 @@ describe("LiveConnection", () => {
     expect(onTask).toHaveBeenCalledWith(expect.objectContaining({ taskKey: "SYN-1" }));
   });
 
-  it("subscribes to the watched project, again after reconnecting, and switches projects", () => {
+  it("subscribes to the watched projects, again after reconnecting, and follows changes to the list", () => {
     const s = fakeSocket();
     const live = new LiveConnection(() => s as unknown as LiveSocket, { onNotification: vi.fn(), onTask: vi.fn() });
     live.connect("http://api", "t");
-    live.watchProject("p1"); // not connected yet: remembered
+    live.watchProjects(["p1", "p2"]); // not connected yet: remembered
     expect(s.emitted).toEqual([]);
     s.fire("connect");
-    expect(s.emitted).toEqual([["subscribe", { projectId: "p1" }]]);
-    live.watchProject("p2");
-    expect(s.emitted.slice(1)).toEqual([["unsubscribe", { projectId: "p1" }], ["subscribe", { projectId: "p2" }]]);
+    expect(s.emitted).toEqual([["subscribe", { projectId: "p1" }], ["subscribe", { projectId: "p2" }]]);
+    live.watchProjects(["p2", "p3"]);
+    expect(s.emitted.slice(2)).toEqual([["unsubscribe", { projectId: "p1" }], ["subscribe", { projectId: "p3" }]]);
+    live.watchProjects(["p2", "p3"]); // unchanged: nothing sent
+    expect(s.emitted).toHaveLength(4);
+    s.fire("disconnect");
+    s.emitted.length = 0;
+    s.fire("connect");
+    expect(s.emitted).toEqual([["subscribe", { projectId: "p2" }], ["subscribe", { projectId: "p3" }]]);
+    live.watchProjects([]);
+    expect(s.emitted.slice(2)).toEqual([["unsubscribe", { projectId: "p2" }], ["unsubscribe", { projectId: "p3" }]]);
+  });
+
+  it("forwards timer events, and says so when the socket is back after a drop (not on the first connect)", () => {
+    let s = fakeSocket();
+    const onTimer = vi.fn();
+    const onReconnect = vi.fn();
+    const live = new LiveConnection(() => s as unknown as LiveSocket, { onNotification: vi.fn(), onTask: vi.fn(), onTimer, onReconnect });
+    live.connect("http://api", "t");
+    s.fire("connect");
+    expect(onReconnect).not.toHaveBeenCalled();
+    s.fire("timer", { workspaceId: "w" });
+    expect(onTimer).toHaveBeenCalledOnce();
     s.fire("disconnect");
     s.fire("connect");
-    expect(s.emitted.at(-1)).toEqual(["subscribe", { projectId: "p2" }]);
+    expect(onReconnect).toHaveBeenCalledOnce();
+    s.fire("disconnect");
+    s.fire("connect");
+    expect(onReconnect).toHaveBeenCalledTimes(2);
+    // New credentials start over: the first connect is not a reconnect.
+    s = fakeSocket();
+    live.connect("http://api", "t2");
+    s.fire("connect");
+    expect(onReconnect).toHaveBeenCalledTimes(2);
   });
 
   it("drops the old socket when reconnecting with new credentials", () => {
