@@ -1,22 +1,24 @@
 # Synqonix for VS Code
 
-Your tasks, sprint and backlog in the activity bar; start a task and get a correctly named git branch, move it through its workflow, comment, track time and see who mentioned you — without leaving the editor.
+Browse your tasks, sprint and backlog in the activity bar. Update tasks, comment, track time and see who mentioned you without leaving the editor.
 
 ## Using it
-1. Run **Synqonix: Sign in** (opens the web app to approve) or **Synqonix: Sign in with an API token**.
+1. Run **Synqonix: Sign in (browser)** (opens the web app to approve) or **Synqonix: Sign in with an API token**.
 2. Pick a workspace and project (the view toolbar has pickers).
-3. Right-click a task → **Start task** to create/switch to `syn-123-short-title`, assign you and move it to In Progress.
+3. Right-click a task and choose **Start task** to make it your current task. By default, **Start task** assigns the task to you and moves a To Do task to the first available in-progress status. You can change both actions in settings and optionally start a timer.
+4. Starting a task leaves your Git branch unchanged. Choose **Create branch** to create a local branch or select an existing one. Linking a branch to the task requires a GitHub repository connected to the project. You can also run **Synqonix: Create or link branch** later. For a new branch, confirm or edit the suggested name and choose a base if prompted.
 
 Settings are under `synqonix.*` (API/web URLs, notification polling, what "Start task" does, commit-message prefill).
 
 ## Developing
+Use Node.js 22 for local development and API integration tests.
 ```bash
 npm install
 npm run build          # bundle to dist/extension.js
 npm run watch
 npm run lint && npm run typecheck
 npm test               # unit tests (fake VS Code host, real temp git repos)
-npm run test:e2e       # extension code vs a running API (SYNQONIX_API, default http://localhost:4000)
+npm run test:e2e       # requires a test API and Dev-Remail (SYNQONIX_API and SYNQONIX_MAIL_URL)
 npm run test:vscode    # smoke test inside a real VS Code (@vscode/test-electron; needs network)
 npm run package        # .vsix via vsce
 ```
